@@ -10,7 +10,7 @@ default = ["pi_js_export"]
 pi_js_export = []
 spector = ["pi_export_base/spector","pi_ui_render/debug"]
 trace = ["pi_ui_render/trace"]
-record = ["pi_ui_render/debug"]
+record = ["pi_ui_render/debug", "pi_export_base/record"]
 
 [dependencies]
 pi_export_base = {path="../base"}

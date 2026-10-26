@@ -118,6 +118,32 @@ pi_gltf2_load       	= { version = "0.3", path = "../../../pi_3d_n/crates/gltf2"
 pi_particle_system  	= { version = "0.3", path = "../../../pi_3d_n/crates/particle_system" }
 pi_scene_shell      	= { version = "0.3", path = "../../../pi_3d_n/crates/pi_scene_shell" }
 
+[[example]]
+name = "a_cmd_play"
+path = "examples/a_cmd_play/main.rs"
+
+[[example]]
+name = "a_cmd_play_android"
+path = "examples/a_cmd_play/main.rs"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-glue = "0.7"
+
+[package.metadata.android]
+package = "com.pi.cmdreplay"
+apk_name = "cmdreplay"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+target_sdk_version = 27
+
+[package.metadata.android.application]
+label = "CmdReplay"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "0.2", features = ["serde-serialize"]}
 js-sys = "0.3"

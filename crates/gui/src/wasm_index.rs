@@ -116,7 +116,7 @@ pub fn create_fragment(gui: &mut Gui, mut arr: Float64Array, count: u32, key: u3
 		let entity = gui.entitys_mut().alloc_entity();
 		#[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option() {
-		    gui.node_cmd().0.push(entity);
+		    gui.record_node_create(entity);
         }
 
 		arr.set_index(index, unsafe { transmute(entity) });

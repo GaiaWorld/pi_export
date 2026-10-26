@@ -2,7 +2,7 @@
 use std::{mem::transmute};
 
 #[cfg(feature="record")]
-use pi_bevy_render_plugin::{PlayState, TraceOption};
+use pi_bevy_render_plugin::{PlayState, Records, TraceOption};
 use pi_ui_render::components::user::ClassName;
 #[cfg(feature="record")]
 use pi_ui_render::system::base::node::cmd_play::CmdNodeCreate;
@@ -102,6 +102,15 @@ impl Gui {
 	}
 	#[cfg(feature="record")]
     pub fn node_cmd(&mut self) -> &mut CmdNodeCreate { &mut self.node_cmd }
+    #[cfg(feature = "record")]
+    pub fn record_node_create(&mut self, entity: Entity) {
+        self.node_cmd.0.push(entity);
+        if let TraceOption::Record = self.record_option {
+            if let Some(mut records) = self.entitys.world_mut().get_single_res_mut::<Records>() {
+                records.record_create(entity);
+            }
+        }
+    }
 	#[cfg(feature="record")]
     pub fn record_option(&mut self) -> &mut TraceOption { &mut self.record_option }
 
@@ -139,7 +148,7 @@ impl Gui {
 
         #[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option {
-            gui.node_cmd.0.push(entity);
+            gui.record_node_create(entity);
         }
 
         gui.commands.init_node(entity, NodeTag::Div);
@@ -152,7 +161,7 @@ impl Gui {
 
         #[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option {
-            gui.node_cmd.0.push(entity);
+            gui.record_node_create(entity);
         }
 
         gui.commands.init_node(entity, NodeTag::VNode);
@@ -164,7 +173,7 @@ impl Gui {
 
         #[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option {
-            gui.node_cmd.0.push(entity);
+            gui.record_node_create(entity);
         }
 
         gui.commands.init_node(entity, NodeTag::Span);
@@ -176,7 +185,7 @@ impl Gui {
 
         #[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option {
-            gui.node_cmd.0.push(entity);
+            gui.record_node_create(entity);
         }
 
         gui.commands.init_node(entity, NodeTag::Image);
@@ -188,7 +197,7 @@ impl Gui {
 
         #[cfg(feature="record")]
         if let TraceOption::Record = gui.record_option {
-            gui.node_cmd.0.push(entity);
+            gui.record_node_create(entity);
         }
 
         gui.commands.init_node(entity, NodeTag::Canvas);

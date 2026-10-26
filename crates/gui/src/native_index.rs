@@ -97,7 +97,7 @@ pub fn create_fragment(gui: &mut Gui, arr: &mut [f64], count: u32, key: u32) {
 		let entity = gui.entitys_mut().alloc_entity();
 		#[cfg(feature="record")]
         if let pi_bevy_render_plugin::TraceOption::Record = gui.record_option() {
-		    gui.node_cmd().0.push(entity);
+		    gui.record_node_create(entity);
         }
 
 		arr[index] = unsafe { transmute(entity) };

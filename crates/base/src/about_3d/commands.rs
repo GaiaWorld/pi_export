@@ -454,10 +454,16 @@ impl CommandsExchangeD3 {
         GLTFRes::new(*replayentities.get(v.val()).unwrap())
     }
     pub fn entity(replayentities: &XHashMap<Entity, Entity>, entity: f64) -> Entity {
-        *replayentities.get(&as_entity(entity)).unwrap()
+        match replayentities.get(&as_entity(entity)) {
+            Some(v) => *v,
+            None => panic!("replay entity {:?} not found (raw {}, map size {})", as_entity(entity), entity, replayentities.len()),
+        }
     }
     pub fn entity_f64(replayentities: &XHashMap<Entity, Entity>, entity: f64) -> f64 {
-        as_f64(replayentities.get(&as_entity(entity)).unwrap())
+        match replayentities.get(&as_entity(entity)) {
+            Some(v) => as_f64(v),
+            None => panic!("replay entity {:?} not found (raw {}, map size {})", as_entity(entity), entity, replayentities.len()),
+        }
     }
     pub fn rendertarget(replayrendertargetkey: &XHashMap<Entity, Entity>, entity: f64) -> Entity {
         *replayrendertargetkey.get(&as_entity(entity)).unwrap()

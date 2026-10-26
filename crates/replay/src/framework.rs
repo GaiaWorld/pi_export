@@ -11,8 +11,8 @@ use pi_scene_context::pass::ResErrorRecord;
 use pi_ui_render::devtools::request_right_key_element;
 use pi_ui_render::resource::fragment::NodeTag;
 use pi_ui_render::resource::{RenderDirty, ShareFontSheet};
-use pi_winit::platform::windows::EventLoopBuilderExtWindows;
-use pi_world::prelude::{App, Entity, First, Insert, IntoSystemConfigs, Local, SingleResMut, SystemSet, World, WorldPluginExtent};
+
+use pi_world::prelude::{App, Entity, First, Insert, IntoSystemConfigs, Local, Query, SingleResMut, SystemSet, With, World, WorldPluginExtent};
 
 use pi_async_rt::prelude::AsyncRuntime;
 use pi_bevy_asset::{AssetConfig, PiAssetPlugin};
@@ -94,6 +94,52 @@ fn require_profiling_activated(prof_ctl: &jemalloc_pprof::JemallocProfCtl) -> Re
 #[cfg(target_arch = "wasm32")]
 pub static mut RUNNER: std::cell::OnceCell<LocalTaskRunner<()>> = std::cell::OnceCell::new();
 
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[inline]
+fn fix_asset_path(path: &str) -> String {
+    let idx = match path.rfind(".astc.") {
+        Some(idx) => idx,
+        None => return path.to_string(),
+    };
+    let mut head = &path[..idx];
+    loop {
+        let mut stripped = false;
+        for q in [".low", ".middle", ".high"] {
+            if let Some(h) = head.strip_suffix(q) {
+                head = h;
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped {
+            if let Some(pos) = head.rfind('.') {
+                let seg = &head[pos + 1..];
+                if let Some((w, h)) = seg.split_once('x') {
+                    if !w.is_empty()
+                        && !h.is_empty()
+                        && w.bytes().all(|b| b.is_ascii_digit())
+                        && h.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        head = &head[..pos];
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+    }
+    let mut out = String::with_capacity(path.len());
+    out.push_str(head);
+    out.push_str(".s3tc.");
+    out.push_str(&path[idx + ".astc.".len()..]);
+    out
+}
+
+#[cfg(any(target_arch = "wasm32", target_os = "android"))]
+#[allow(dead_code)]
+#[inline]
+fn fix_asset_path(path: &str) -> String { path.to_string() }
+
 pub fn start<T: Example + Sync + Send + 'static>(example: T) {
     let play_option = example.play_option();
     let play_option1 = play_option.clone().unwrap_or_default();
@@ -116,7 +162,7 @@ println!("===========   ===========");
                         let httpc = httpc.clone();
                         let url = url.clone();
                         let path = match &path[0] {
-                            Arg::String(r) => r.clone(),
+                            Arg::String(r) => fix_asset_path(r),
                             _ => return,
                         };
                         let version = version.clone();
@@ -133,7 +179,8 @@ println!("===========   ===========");
                                     .await
                                 {
                                     Err(e) => {
-                                        // log::warn!("not find file, url: {:?}, {:?}", path, e);
+                                        log::error!("request fail, url: {}, {:?}", pp, e);
+                                        on_load(hash.parse::<u64>().unwrap(), Err(format!("request fail, url: {}", pp)));
                                     }
                                     Ok(mut resp) => {
                                         // println!("!!!!!!request time: {:?}", now.elapsed());
@@ -167,6 +214,7 @@ println!("===========   ===========");
                                                         log::debug!("load file success,path: {:?}", path);
                                                         // on_load(path.as_str(), result);
                                                     } else {
+                                                        log::error!("load file fail, url: {:?}, status: {}", path, resp.get_status());
                                                         on_load(
                                                             hash.parse::<u64>().unwrap(),
                                                             Err(format!("not find file, url: {:?}, {:?}", path, resp.get_status())),
@@ -199,7 +247,7 @@ println!("===========   ===========");
                     if module.ends_with("file") {
                         let dir = dir.clone();
                         let mut path = match &path[0] {
-                            Arg::String(r) => r.clone(),
+                            Arg::String(r) => fix_asset_path(r),
                             _ => return,
                         };
                         MULTI_MEDIA_RUNTIME
@@ -237,7 +285,7 @@ println!("===========   ===========");
                     println!("=========== module: {}, {}", module, hash);
                     if module.ends_with("file") {
                         let path = match &path[0] {
-                            Arg::String(r) => r.clone(),
+                            Arg::String(r) => fix_asset_path(r),
                             _ => panic!(""),
                         };
                         MULTI_MEDIA_RUNTIME
@@ -594,7 +642,200 @@ impl Default for PreFrameTime {
     fn default() -> Self { Self(Arc::new(ShareMutex::new(Instant::now()))) }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub struct ReplayWindow(pub Arc<pi_winit::window::Window>);
+
+#[cfg(not(target_arch = "wasm32"))]
+unsafe impl Send for ReplayWindow {}
+
+#[cfg(not(target_arch = "wasm32"))]
+unsafe impl Sync for ReplayWindow {}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub struct ReplayRoot(pub Option<Entity>);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_viewport(records: &[pi_bevy_render_plugin::Record]) -> Option<(Entity, u32, u32)> {
+    for record in records.iter() {
+        for (key, data) in record.cmds.iter() {
+            if *key != pi_bevy_render_plugin::RECORD_UI_COMMAND {
+                continue;
+            }
+            let ui = match postcard::from_bytes::<pi_ui_render::system::base::node::cmd_play::UIRecord>(data) {
+                Ok(ui) => ui,
+                Err(_) => continue,
+            };
+            for command in ui.other_commands_list.iter() {
+                if let pi_ui_render::resource::CmdType::NodeCmdViewport(viewport) = command {
+                    let width = (viewport.0.0.maxs.x - viewport.0.0.mins.x).round();
+                    let height = (viewport.0.0.maxs.y - viewport.0.0.mins.y).round();
+                    if width > 0.0 && height > 0.0 {
+                        return Some((viewport.1, width as u32, height as u32));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+fn fit_window(window: &pi_winit::window::Window, width: u32, height: u32) -> Option<(u32, u32)> {
+    let monitor = window.current_monitor()?;
+    let size = monitor.size();
+    let max_width = (size.width as f32 * 0.9) as u32;
+    let max_height = (size.height as f32 * 0.9) as u32;
+    let scale = (max_width as f32 / width as f32)
+        .min(max_height as f32 / height as f32)
+        .min(1.0);
+    let w = ((width as f32 * scale) as u32).max(1);
+    let h = ((height as f32 * scale) as u32).max(1);
+    Some((w, h))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_window_size(world: &mut World, records: &[pi_bevy_render_plugin::Record]) {
+    let (recorded_root, width, height) = match find_viewport(records) {
+        Some(size) => size,
+        None => return,
+    };
+    match world.get_single_res_mut::<ReplayRoot>() {
+        Some(mut root) => root.0 = Some(recorded_root),
+        None => {
+            world.insert_single_res(ReplayRoot(Some(recorded_root)));
+        }
+    }
+    let window = match world.get_single_res::<ReplayWindow>() {
+        Some(window) => window.0.clone(),
+        None => return,
+    };
+    let current = window.inner_size();
+    #[cfg(not(target_os = "android"))]
+    let target = match fit_window(&window, width, height) {
+        Some(size) => size,
+        None => (current.width, current.height),
+    };
+    #[cfg(target_os = "android")]
+    let target = (width, height);
+    let (target_width, target_height) = target;
+    if let Some(mut play_state) = world.get_single_res_mut::<pi_bevy_render_plugin::PlayState>() {
+        play_state.view_port = Some(vec![target_width as f32, target_height as f32]);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if current.width == target_width && current.height == target_height {
+            return;
+        }
+        log::warn!(
+            "replay viewport: {:?}, window: {:?} -> {:?}",
+            (width, height),
+            (current.width, current.height),
+            (target_width, target_height)
+        );
+        window.set_inner_size(pi_winit::dpi::PhysicalSize::new(target_width, target_height));
+    }
+    #[cfg(target_os = "android")]
+    let _ = (current, target_width, target_height);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sys_sync_window_resolution(
+    replay_window: SingleRes<ReplayWindow>,
+    mut windows: Query<&'static mut Window, With<bevy_window::PrimaryWindow>>,
+) {
+    let size = replay_window.0.inner_size();
+    for mut window in windows.iter_mut() {
+        if window.resolution.physical_width() != size.width
+            || window.resolution.physical_height() != size.height
+        {
+            window.resolution.set_physical_resolution(size.width, size.height);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sys_sync_replay_viewport(
+    root: Option<SingleRes<ReplayRoot>>,
+    play_state: SingleRes<pi_bevy_render_plugin::PlayState>,
+    window: Option<SingleRes<pi_bevy_render_plugin::PiRenderWindow>>,
+    mut query: Query<(
+        &'static pi_ui_render::components::user::Size,
+        &'static mut pi_ui_render::components::user::Viewport,
+        &'static mut pi_ui_render::components::user::Transform,
+    )>,
+) {
+    let recorded_root = match root.and_then(|r| r.0) {
+        Some(root) => root,
+        None => return,
+    };
+    let node = match play_state.node_map.get(&recorded_root) {
+        Some(node) => *node,
+        None => return,
+    };
+    let (width, height) = match window {
+        Some(window) if window.width > 0 && window.height > 0 => (window.width, window.height),
+        _ => match play_state.view_port.as_ref() {
+            Some(v) if v.len() >= 2 && v[0] > 0.0 && v[1] > 0.0 => (v[0] as u32, v[1] as u32),
+            _ => return,
+        },
+    };
+    let (size, mut view_port, mut transform) = match query.get_mut(node) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    let (design_width, design_height) = match (size.width, size.height) {
+        (pi_flex_layout::style::Dimension::Points(w), pi_flex_layout::style::Dimension::Points(h))
+            if w > 0.0 && h > 0.0 => (w, h),
+        _ => return,
+    };
+    let view_width = width as f32;
+    let view_height = height as f32;
+    let scale_x = view_width / design_width;
+    let scale_y = view_height / design_height;
+    let view_ok = view_port.0.mins.x == 0.0
+        && view_port.0.mins.y == 0.0
+        && view_port.0.maxs.x == view_width
+        && view_port.0.maxs.y == view_height;
+    let scale_ok = match transform.all_transform.transform.as_slice() {
+        [pi_style::style::TransformFunc::Scale(x, y)] => {
+            (*x - scale_x).abs() < 0.000001 && (*y - scale_y).abs() < 0.000001
+        }
+        _ => false,
+    };
+    let origin_ok = match transform.origin {
+        pi_style::style::TransformOrigin::XY(
+            pi_style::style::LengthUnit::Pixel(x),
+            pi_style::style::LengthUnit::Pixel(y),
+        ) => x == 0.0 && y == 0.0,
+        _ => false,
+    };
+    if view_ok && scale_ok && origin_ok {
+        return;
+    }
+    if !view_ok {
+        view_port.0 = pi_style::style::Aabb2::new(
+            pi_ui_render::components::user::Point2::new(0.0, 0.0),
+            pi_ui_render::components::user::Point2::new(view_width, view_height),
+        );
+    }
+    if !(scale_ok && origin_ok) {
+        transform.all_transform = Default::default();
+        transform.add_func(pi_style::style::TransformFunc::Scale(scale_x, scale_y));
+        transform.origin = pi_style::style::TransformOrigin::XY(
+            pi_style::style::LengthUnit::Pixel(0.0),
+            pi_style::style::LengthUnit::Pixel(0.0),
+        );
+    }
+}
+
 pub fn init(width: u32, height: u32, app: &mut App, w: Arc<pi_winit::window::Window>) {
+    #[cfg(not(target_arch = "wasm32"))]
+    app.world.insert_single_res(ReplayWindow(w.clone()));
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_system(First, sys_sync_window_resolution);
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_system(UiStage, sys_sync_replay_viewport.in_set(UiSystemSet::NextSetting));
     // let event_loop =  EventLoopBuilder::new().with_any_thread(true).build();
     // let window = winit::window::Window::new(&event_loop).unwrap();
     // window.set_inner_size(PhysicalSize {width, height});
@@ -810,6 +1051,8 @@ fn setting(file_index1: &mut usize, world: &mut World, is_end: &mut bool, play_o
                             Ok(r) => {
                                 world.or_register_single_res(TypeInfo::of::<Records>());
                                 log::warn!("parse cmd================ {:?}", (r.len()));
+                                #[cfg(not(target_arch = "wasm32"))]
+                                sync_window_size(world, &r);
                                 // for i in r.iter() {
                                 //     log::warn!("parse cmd================ {:?}", (i.frame_index, i.cmds.len(), i.entities.len(), &i.entities));
                                 // }
@@ -830,7 +1073,8 @@ fn setting(file_index1: &mut usize, world: &mut World, is_end: &mut bool, play_o
                         file_index += 1;
                         *file_index1 = file_index;
                     }
-                    Err(_e) => {  
+                    Err(e) => {
+                        log::error!("load cmd fail, path: {:?}, {:?}", path1, e);
                         *is_end = true;
                         return;
                     }
@@ -961,3 +1205,19 @@ impl Example for ExampleCommonPlay {{
     // let r = r.write(format!("pub mod {};\n", file_name).as_bytes());
     println!("======= write libs: {:?}", r);
 }
+
+#[cfg(test)]
+mod diag_tests {
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+    #[test]
+    fn fix_asset_path_map() {
+        use super::fix_asset_path;
+        assert_eq!(fix_asset_path("psd/ui/52562350.10x10.low.astc.ktx"), "psd/ui/52562350.s3tc.ktx");
+        assert_eq!(fix_asset_path("psd/app_i/4194540046.thumb.12x12.astc.ktx"), "psd/app_i/4194540046.thumb.s3tc.ktx");
+        assert_eq!(fix_asset_path("assets/bashe.astc.ktx"), "assets/bashe.s3tc.ktx");
+        assert_eq!(fix_asset_path("assets/bashe.high.astc.ktx"), "assets/bashe.s3tc.ktx");
+        assert_eq!(fix_asset_path("assets/bashe.png"), "assets/bashe.png");
+    }
+
+}
+

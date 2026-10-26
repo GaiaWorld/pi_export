@@ -43,6 +43,7 @@ debug = false
 
 # [patch.crates-io]
 [patch.crates-io]
+pi_async_httpc = { path = "../pi_async_httpc" }
 # fixedbitset = { path = "../fixedbitset" }
 # pi_time = { path = "../pi_time" }
 # pi_path_finding = { path = "../pi_path_finding" }
@@ -81,7 +82,7 @@ pi_world                = { path = "../pi_world", features = ["single_thread", "
 
 
 [patch.yn]
-# pi_hal = { path = "../pi_hal" }
+pi_hal = { path = "../pi_hal" }
 # pi_wgpu = { path = "../pi_wgpu" }
 # pi_glow = {path = "../pi_glow"}
 # pi_wgpu = { path = "../pi_wgpu" }
