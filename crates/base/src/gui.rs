@@ -42,6 +42,8 @@ pub struct Gui {
 	#[cfg(feature="record")]
 	pub(crate) node_cmd: CmdNodeCreate,
 	#[cfg(feature="record")]
+	pub(crate) world: *mut pi_world::world::World,
+	#[cfg(feature="record")]
 	pub(crate) record_option: TraceOption,
 
     pub(crate) down_component: ComponentIndex,
@@ -77,6 +79,8 @@ impl Gui {
 		engine: &mut Engine,
 	) -> Self {
 		crate::export::await_last_frame(engine);
+		#[cfg(feature="record")]
+		let world_ptr = &mut *engine.world as *mut pi_world::world::World;
 		Gui {
             down_component: engine.world.init_component::<Down>(),
             up_component: engine.world.init_component::<Up>(),
@@ -96,6 +100,8 @@ impl Gui {
 			#[cfg(feature="record")]
 			node_cmd: CmdNodeCreate::default(),
 			#[cfg(feature="record")]
+			world: world_ptr,
+			#[cfg(feature="record")]
 			record_option: TraceOption::default(),
 			res_await_list: Vec::default(),
 		}
@@ -106,7 +112,7 @@ impl Gui {
     pub fn record_node_create(&mut self, entity: Entity) {
         self.node_cmd.0.push(entity);
         if let TraceOption::Record = self.record_option {
-            if let Some(mut records) = self.entitys.world_mut().get_single_res_mut::<Records>() {
+            if let Some(mut records) = unsafe { &mut *self.world }.get_single_res_mut::<Records>() {
                 records.record_create(entity);
             }
         }
