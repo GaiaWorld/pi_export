@@ -68,7 +68,7 @@ pub fn p3d_device_limis(app: &mut Engine, data: &mut [u32]) {
     i += 1;   data[i] = bit_ok(features, wgpu::Features::POLYGON_MODE_POINT );
     i += 1;   data[i] = bit_ok(features, wgpu::Features::PUSH_CONSTANTS );
     i += 1;   data[i] = bit_ok(features, wgpu::Features::TIMESTAMP_QUERY );
-    i += 1;   data[i] = bit_ok(features, wgpu::Features::RAY_TRACING_ACCELERATION_STRUCTURE );
+    i += 1;   data[i] = bit_ok(features, wgpu::Features::EXPERIMENTAL_RAY_TRACING_ACCELERATION_STRUCTURE );
     i += 1;   data[i] = bit_ok(features, wgpu::Features::RG11B10UFLOAT_RENDERABLE );
     i += 1;   data[i] = bit_ok(features, wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING );
     i += 1;   data[i] = bit_ok(features, wgpu::Features::SHADER_EARLY_DEPTH_TEST );

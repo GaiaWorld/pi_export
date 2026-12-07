@@ -99,6 +99,10 @@ fn panic_with_backtrace_rs() {
 #[cfg(all(feature="pi_js_export", not(target_arch="wasm32")))]
 impl Engine {
     pub fn new(mut app: App) -> Self {
+        // 引擎创建=画布交接点：老 WindowCanvas 在本线程的 EGL 绑定必须立即释放，
+        // 否则 ecs 首帧 make_current 绑同一窗口 surface 会 EGL_BAD_ACCESS(3002)。
+        #[cfg(target_os = "android")]
+        pi_egl::begin_handoff();
 		let (sender, receiver) = crossbeam_channel::bounded(1);
 		let (back_sender, back_receiver) = crossbeam_channel::bounded(1);
 		// app.world.insert_single_res(FrameSender(back_sender));
