@@ -32,6 +32,7 @@ smallvec                = "1.9"
 pi_export_macro = {path="../macro"}
 pi_share = {version="0.5"}
 pi_assets = "0.15"
+pi_egl = {version = "0.2", registry = "yn"}
 pi_hal = {version = "0.3", registry = "yn"}
 render_core = {version = "0.3", registry = "yn"}
 pi_time = {version = "0.5", features = ["high_performance"]}
